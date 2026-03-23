@@ -16,7 +16,7 @@
             in
             if tag != "" then tag else rev;
 
-          vendorHash = "sha256-tqvFfipYldwNaJ1G+rwSQkBtBQQT6MgnQRgiTdbNEGI=";
+          vendorHash = "sha256-/sONcWJO1FPKc3bjo6AEzIYe5Isncqj8VVxOtV8OaRs=";
         in
         pkgs.buildGoModule {
           inherit version vendorHash;
