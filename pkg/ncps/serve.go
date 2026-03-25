@@ -328,6 +328,12 @@ func serveCommand(
 				Value:   3 * time.Second,
 			},
 			&cli.StringFlag{
+				Name:    "cache-upstream-strategy",
+				Usage:   "Strategy for querying upstreams: 'parallel' (race all, default) or 'sequential' (try in priority order)",
+				Sources: flagSources("cache.upstream.strategy", "CACHE_UPSTREAM_STRATEGY"),
+				Value:   "parallel",
+			},
+			&cli.StringFlag{
 				Name:    "netrc-file",
 				Usage:   "Path to netrc file for upstream authentication",
 				Sources: flagSources("cache.netrc-file", "NETRC_FILE"),
@@ -1052,6 +1058,7 @@ func createCache(
 	}
 
 	c.SetCacheSignNarinfo(cmd.Bool("cache-sign-narinfo"))
+	c.SetUpstreamStrategy(cmd.String("cache-upstream-strategy"))
 
 	cfg := config.New(db, rwLocker)
 

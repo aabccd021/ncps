@@ -386,6 +386,11 @@ type Cache struct {
 	// Should the cache sign the narinfos?
 	shouldSignNarinfo bool
 
+	// upstreamStrategy determines how upstreams are queried.
+	// "parallel" (default): race all upstreams, return first responder
+	// "sequential": try upstreams in priority order, one at a time
+	upstreamStrategy string
+
 	// recordAgeIgnoreTouch represents the duration at which a record is
 	// considered up to date and a touch is not invoked. This helps avoid
 	// repetitive touching of records in the database which are causing `database
@@ -840,6 +845,10 @@ func (c *Cache) GetConfig() *config.Config {
 
 // SetCacheSignNarinfo configure ncps to sign or not sign narinfos.
 func (c *Cache) SetCacheSignNarinfo(shouldSignNarinfo bool) { c.shouldSignNarinfo = shouldSignNarinfo }
+
+// SetUpstreamStrategy configures how upstreams are queried.
+// Valid values: "parallel" (default), "sequential"
+func (c *Cache) SetUpstreamStrategy(strategy string) { c.upstreamStrategy = strategy }
 
 // SetMaxSize sets the maxsize of the cache. This will be used by the LRU
 // cronjob to automatically clean-up the store.
@@ -5976,6 +5985,54 @@ func (c *Cache) selectUpstream(
 		return ucs[0], nil
 	}
 
+	if c.upstreamStrategy == "sequential" {
+		return c.selectUpstreamSequential(ctx, ucs, selectFn)
+	}
+
+	return c.selectUpstreamParallel(ctx, ucs, selectFn)
+}
+
+func (c *Cache) selectUpstreamSequential(
+	ctx context.Context,
+	ucs []*upstream.Cache,
+	selectFn upstreamSelectionFn,
+) (*upstream.Cache, error) {
+	var allErrs error
+
+	for _, uc := range ucs {
+		select {
+		case <-ctx.Done():
+			return nil, errors.Join(ctx.Err(), allErrs)
+		default:
+		}
+
+		ch := make(chan *upstream.Cache, 1)
+		errC := make(chan error, 1)
+		var wg sync.WaitGroup
+		wg.Add(1)
+
+		selectFn(ctx, uc, &wg, ch, errC)
+
+		select {
+		case result := <-ch:
+			return result, allErrs
+		case err := <-errC:
+			if !errors.Is(err, context.Canceled) {
+				allErrs = errors.Join(allErrs, err)
+			}
+		default:
+			// upstream doesn't have it, try next
+		}
+	}
+
+	return nil, allErrs
+}
+
+func (c *Cache) selectUpstreamParallel(
+	ctx context.Context,
+	ucs []*upstream.Cache,
+	selectFn upstreamSelectionFn,
+) (*upstream.Cache, error) {
 	ch := make(chan *upstream.Cache, len(ucs))
 	errC := make(chan error, len(ucs))
 
